@@ -1,0 +1,4 @@
+pyinstaller==6.*
+pyserial==3.*
+requests==2.*
+esptool==4.*
