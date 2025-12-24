@@ -90,19 +90,21 @@ REM build.bat — Build ONE-FILE Windows EXE + portable zip:
 REM   (app) + esp-idf/ + idf-tools/
 REM
 REM Usage:
-REM   build.bat [ENTRYPOINT.py] [PATH_TO_ESP_IDF]
+REM   build.bat [ENTRYPOINT.py]
 REM Example:
-REM   build.bat flash.py .\esp-idf
+REM   build.bat flash.py
 REM ===============================================================
 
 set APP_NAME=ESP32-S3-Builder
 set ENTRYPOINT=%~1
 if "%ENTRYPOINT%"=="" set ENTRYPOINT=flash.py
 
-set IDF_SRC=%~2
-if "%IDF_SRC%"=="" set IDF_SRC=.\esp-idf
-
 set VENV_DIR=.venv
+
+REM ESP-IDF pin
+set IDF_VER=v5.5.1
+set IDF_REPO=https://github.com/espressif/esp-idf.git
+set IDF_CACHE_DIR=.build_cache\esp-idf-%IDF_VER%
 
 echo.
 echo ===========================================================
@@ -110,15 +112,8 @@ echo Building %APP_NAME% (one-file) + portable zip
 echo ===========================================================
 echo.
 
-REM --- sanity checks ---
 if not exist "%ENTRYPOINT%" (
     echo ERROR: %ENTRYPOINT% not found.
-    pause
-    exit /b 1
-)
-
-if not exist "%IDF_SRC%\tools\idf.py" (
-    echo ERROR: ESP-IDF not found at "%IDF_SRC%" (missing tools\idf.py)
     pause
     exit /b 1
 )
@@ -126,9 +121,33 @@ if not exist "%IDF_SRC%\tools\idf.py" (
 where python >nul 2>nul
 if errorlevel 1 (
     echo ERROR: python.exe not found in PATH.
-    echo Install Python 3.10+ on the build machine first.
     pause
     exit /b 1
+)
+
+where git >nul 2>nul
+if errorlevel 1 (
+    echo ERROR: git.exe not found in PATH. Install Git first.
+    pause
+    exit /b 1
+)
+
+REM ----------------------------
+REM Clone ESP-IDF (pinned) into cache
+REM ----------------------------
+if not exist ".build_cache" mkdir ".build_cache" >nul 2>nul
+
+if not exist "%IDF_CACHE_DIR%\tools\idf.py" (
+    echo Cloning ESP-IDF %IDF_VER% into %IDF_CACHE_DIR% ...
+    if exist "%IDF_CACHE_DIR%" rd /s /q "%IDF_CACHE_DIR%"
+    git clone -b %IDF_VER% --recursive %IDF_REPO% "%IDF_CACHE_DIR%"
+    if errorlevel 1 (
+        echo ERROR: git clone failed.
+        pause
+        exit /b 1
+    )
+) else (
+    echo Using cached ESP-IDF: %IDF_CACHE_DIR%
 )
 
 REM ----------------------------
@@ -183,7 +202,7 @@ echo Packaging portable folder...
 mkdir "release\%APP_NAME%" >nul 2>nul
 
 copy "dist\%APP_NAME%.exe" "release\%APP_NAME%\" >nul
-xcopy "%IDF_SRC%" "release\%APP_NAME%\esp-idf" /E /I /H /Y >nul
+xcopy "%IDF_CACHE_DIR%" "release\%APP_NAME%\esp-idf" /E /I /H /Y >nul
 
 REM Prepare idf-tools inside release bundle
 set TOOLS_DIR=%CD%\release\%APP_NAME%\idf-tools
@@ -194,7 +213,6 @@ echo.
 echo 🔧 Preparing idf-tools into: %TOOLS_DIR%
 echo    (running ESP-IDF install.bat OUTSIDE venv)
 
-REM Run install.bat in a clean cmd.exe environment (no VIRTUAL_ENV etc.)
 cmd.exe /c ^
   "set VIRTUAL_ENV= & ^
    set PYTHONHOME= & ^
@@ -212,9 +230,7 @@ if errorlevel 1 (
 
 echo ✅ idf-tools prepared.
 
-REM ----------------------------
-REM Verify export.bat + idf.py works (same clean env)
-REM ----------------------------
+REM Verify export.bat + idf.py
 echo.
 echo 🧪 Verifying export.bat + idf.py ...
 cmd.exe /c ^
@@ -235,18 +251,9 @@ if errorlevel 1 (
 
 echo ✅ export.bat verification passed.
 
-REM ----------------------------
-REM Zip it
-REM ----------------------------
 powershell -NoProfile -Command ^
   "Compress-Archive -Path 'release\%APP_NAME%\*' -DestinationPath '%APP_NAME%-windows.zip' -Force"
 
 echo.
 echo ✅ Portable zip: %APP_NAME%-windows.zip
-echo Layout:
-echo   %APP_NAME%\
-echo     %APP_NAME%.exe
-echo     esp-idf\
-echo     idf-tools\
-echo.
 pause

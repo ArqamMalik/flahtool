@@ -70,25 +70,23 @@
 #   (app) + esp-idf/ + idf-tools/
 #
 # Usage:
-#   bash build.sh [ENTRYPOINT.py] [ESP_IDF_PATH]
+#   bash build.sh [ENTRYPOINT.py]
 # Example:
-#   bash build.sh flash.py ./esp-idf
+#   bash build.sh flash.py
 
 set -euo pipefail
 
 APP_NAME="ESP32-S3-Builder"
 ENTRYPOINT="${1:-flash.py}"
-IDF_SRC="${2:-./esp-idf}"
 VENV_DIR=".venv"
+
+# ESP-IDF pin
+IDF_VER="v5.5.1"
+IDF_REPO="https://github.com/espressif/esp-idf.git"
+IDF_CACHE_DIR=".build_cache/esp-idf-$IDF_VER"
 
 if [[ ! -f "$ENTRYPOINT" ]]; then
   echo "Error: entrypoint '$ENTRYPOINT' not found."
-  exit 1
-fi
-
-if [[ ! -f "$IDF_SRC/tools/idf.py" ]]; then
-  echo "Error: ESP-IDF not found at '$IDF_SRC' (missing tools/idf.py)."
-  echo "Tip: clone esp-idf and pass its path as argument 2."
   exit 1
 fi
 
@@ -110,6 +108,18 @@ if [[ "$OS" == "darwin" ]]; then
 fi
 
 # ----------------------------
+# Clone ESP-IDF (pinned) into cache
+# ----------------------------
+mkdir -p ".build_cache"
+if [[ ! -f "$IDF_CACHE_DIR/tools/idf.py" ]]; then
+  echo "📥 Cloning ESP-IDF $IDF_VER into $IDF_CACHE_DIR ..."
+  rm -rf "$IDF_CACHE_DIR"
+  git clone -b "$IDF_VER" --recursive "$IDF_REPO" "$IDF_CACHE_DIR"
+else
+  echo "✅ Using cached ESP-IDF: $IDF_CACHE_DIR"
+fi
+
+# ----------------------------
 # venv for PyInstaller only
 # ----------------------------
 python3 -m venv "$VENV_DIR" 2>/dev/null || true
@@ -119,14 +129,12 @@ source "$VENV_DIR/bin/activate"
 python -m pip install -U pip wheel setuptools
 python -m pip install -r requirements.txt
 
-# clean
+# clean build outputs
 rm -rf build dist release *.zip "__pycache__"
 
 # ----------------------------
 # Build app (PyInstaller)
 # ----------------------------
-# NOTE: PyInstaller warns that macOS onefile + app bundles is deprecated.
-# It still works for now; if it becomes an error, switch macOS to --onedir.
 pyinstaller \
   --name "$APP_NAME" \
   --onefile \
@@ -152,8 +160,8 @@ else
   cp "dist/$APP_NAME" "release/$APP_NAME/"
 fi
 
-# Copy esp-idf beside app
-cp -R "$IDF_SRC" "release/$APP_NAME/esp-idf"
+# Copy pinned esp-idf beside app
+cp -R "$IDF_CACHE_DIR" "release/$APP_NAME/esp-idf"
 
 # Prepare idf-tools inside release bundle
 TOOLS_DIR="$(pwd)/release/$APP_NAME/idf-tools"
@@ -168,7 +176,6 @@ chmod +x "release/$APP_NAME/esp-idf/install.sh" || true
 chmod +x "release/$APP_NAME/esp-idf/export.sh" || true
 
 # Run install.sh in a clean environment so ESP-IDF doesn't detect a virtualenv.
-# Preserve a sane PATH that includes Homebrew locations.
 env -i \
   PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:$PATH" \
   HOME="$HOME" \
@@ -180,9 +187,7 @@ env -i \
 
 echo "✅ idf-tools prepared."
 
-# ----------------------------
-# Verify export.sh + idf.py works (same clean env)
-# ----------------------------
+# Verify export.sh + idf.py
 echo
 echo "🧪 Verifying export.sh + idf.py ..."
 env -i \
@@ -206,8 +211,3 @@ ZIP_NAME="${APP_NAME}-${OS}-${ARCH}.zip"
 
 echo
 echo "📦 Portable zip created: $ZIP_NAME"
-echo "Layout:"
-echo "  $APP_NAME/"
-echo "    (app)"
-echo "    esp-idf/"
-echo "    idf-tools/"
